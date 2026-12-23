@@ -158,6 +158,11 @@
       margin: 30px 0 22px;
     }
     .session-summary {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 5px;
       color: var(--muted);
       font-size: 14px;
       margin-bottom: 26px;
@@ -281,7 +286,10 @@
         <div class="view pomodoro-view" id="pomodoroPanel" role="tabpanel" aria-labelledby="pomodoroTab">
           <div class="stage-badge" id="stageBadge"><span class="stage-dot"></span><span id="stageLabel">专注时间</span></div>
           <div class="timer-display" id="pomodoroTime" role="timer" aria-label="剩余时间">25:00</div>
-          <div class="session-summary">今日已完成 <strong id="pomodoroCount">0</strong> 个番茄</div>
+          <div class="session-summary">
+            <span>今日已完成</span> <strong id="pomodoroCount">0</strong> <span>个番茄 · 总计</span>
+            <strong id="todayFocusDuration">0 小时 0 分钟</strong>
+          </div>
 
           <div class="control-stack">
             <div class="input-row" id="noteRow">
@@ -398,8 +406,10 @@ function renderPomodoro(){
   const mm = String(Math.floor(t / 60)).padStart(2,'0');
   const ss = String(t % 60).padStart(2,'0');
   $('pomodoroTime').innerText = `${mm}:${ss}`;
-  state.pomodoro.count = countTodayFocusSessions();
+  const todayStats = getTodayFocusStats();
+  state.pomodoro.count = todayStats.count;
   $('pomodoroCount').innerText = state.pomodoro.count;
+  $('todayFocusDuration').innerText = formatFocusDuration(todayStats.totalMinutes);
   $('pomodoroTime').setAttribute('aria-label', `剩余 ${mm} 分 ${ss} 秒`);
   const badge = $('stageBadge');
   badge.className = `stage-badge ${state.pomodoro.stage}`;
@@ -419,16 +429,32 @@ function getStageSeconds(stage){
   if(stage === 'short') return Number($('shortMin').value) * 60;
   return Number($('longMin').value) * 60;
 }
-function countTodayFocusSessions(){
+function getTodayFocusStats(){
   const today = new Date();
-  return state.logs.filter(log=>{
+  const sessions = state.logs.filter(log=>{
     if(log.type !== 'focus' || log.skipped) return false;
     const completedAt = new Date(log.end);
     if(Number.isNaN(completedAt.getTime())) return false;
     return completedAt.getFullYear() === today.getFullYear()
       && completedAt.getMonth() === today.getMonth()
       && completedAt.getDate() === today.getDate();
-  }).length;
+  });
+  const totalMs = sessions.reduce((sum, log)=>{
+    const start = new Date(log.start).getTime();
+    const end = new Date(log.end).getTime();
+    return Number.isFinite(start) && Number.isFinite(end) && end >= start
+      ? sum + (end - start)
+      : sum;
+  }, 0);
+  return {
+    count: sessions.length,
+    totalMinutes: Math.round(totalMs / 60000)
+  };
+}
+function formatFocusDuration(totalMinutes){
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${hours} 小时 ${minutes} 分钟`;
 }
 
 let pomoTimer = null;
