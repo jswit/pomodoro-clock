@@ -392,7 +392,7 @@ function renderClock(){
   const m = String(d.getMinutes()).padStart(2,'0');
   const s = String(d.getSeconds()).padStart(2,'0');
   $('clockTime').innerText = `${h}:${m}:${s}`;
-  document.title = `${h}:${m}:${s}`;
+  updateDocumentTitle();
 }
 setInterval(renderClock, 1000);
 renderClock();
@@ -415,10 +415,22 @@ function renderPomodoro(){
   badge.className = `stage-badge ${state.pomodoro.stage}`;
   $('stageLabel').innerText = `${stageName(state.pomodoro.stage)}时间`;
   $('startBtn').innerText = state.pomodoro.stage === 'focus' ? '开始专注' : '开始休息';
-  if(state.mode === 'pomodoro'){
-    document.title = `[${mm}:${ss}] ${stageName(state.pomodoro.stage)}`;
-  }
+  updateDocumentTitle();
   showNoteInput();
+}
+function updateDocumentTitle(){
+  if(state.pomodoro.running && state.pomodoro.stage === 'focus'){
+    const t = state.pomodoro.remainSec;
+    const mm = String(Math.floor(t / 60)).padStart(2,'0');
+    const ss = String(t % 60).padStart(2,'0');
+    document.title = `${mm}:${ss} · 专注`;
+    return;
+  }
+  const now = new Date();
+  const h = String(now.getHours()).padStart(2,'0');
+  const m = String(now.getMinutes()).padStart(2,'0');
+  const s = String(now.getSeconds()).padStart(2,'0');
+  document.title = `${h}:${m}:${s}`;
 }
 function stageName(s){
   const map = {focus:'专注', short:'短休息', long:'长休息'};
@@ -469,6 +481,7 @@ $('startBtn').onclick = ()=>{
   $('startBtn').disabled = true;
   $('pauseBtn').disabled = false;
   $('pauseBtn').innerText = '暂停';
+  updateDocumentTitle();
 
   pomoTimer = setInterval(()=>{
     if(state.pomodoro.paused) return;
