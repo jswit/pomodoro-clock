@@ -398,6 +398,7 @@ function renderPomodoro(){
   const mm = String(Math.floor(t / 60)).padStart(2,'0');
   const ss = String(t % 60).padStart(2,'0');
   $('pomodoroTime').innerText = `${mm}:${ss}`;
+  state.pomodoro.count = countTodayFocusSessions();
   $('pomodoroCount').innerText = state.pomodoro.count;
   $('pomodoroTime').setAttribute('aria-label', `剩余 ${mm} 分 ${ss} 秒`);
   const badge = $('stageBadge');
@@ -417,6 +418,17 @@ function getStageSeconds(stage){
   if(stage === 'focus') return Number($('focusMin').value) * 60;
   if(stage === 'short') return Number($('shortMin').value) * 60;
   return Number($('longMin').value) * 60;
+}
+function countTodayFocusSessions(){
+  const today = new Date();
+  return state.logs.filter(log=>{
+    if(log.type !== 'focus' || log.skipped) return false;
+    const completedAt = new Date(log.end);
+    if(Number.isNaN(completedAt.getTime())) return false;
+    return completedAt.getFullYear() === today.getFullYear()
+      && completedAt.getMonth() === today.getMonth()
+      && completedAt.getDate() === today.getDate();
+  }).length;
 }
 
 let pomoTimer = null;
@@ -482,9 +494,6 @@ function completeStage(isSkip=false){
   saveLogs();
   renderLogs();
 
-  if(state.pomodoro.stage === 'focus'){
-    state.pomodoro.count++;
-  }
   state.pomodoro.stageIndex = (state.pomodoro.stageIndex + 1) % stageOrder.length;
   const nextStage = stageOrder[state.pomodoro.stageIndex];
   state.pomodoro.stage = nextStage;
@@ -571,14 +580,19 @@ $('fileInput').onchange = async e=>{
         state.logs.unshift({type:cols[0], note:cols[1], start:cols[2], end:cols[3], skipped:cols[5]==='true'});
       })
     }
-    saveLogs(); renderLogs();
+    saveLogs();
+    renderLogs();
+    renderPomodoro();
   }catch(err){
     alert('导入失败：文件格式不对');
   }
 }
 $('clearBtn').onclick = ()=>{
   if(!confirm('确定清空全部记录？建议先导出备份')) return;
-  state.logs = []; saveLogs(); renderLogs();
+  state.logs = [];
+  saveLogs();
+  renderLogs();
+  renderPomodoro();
 }
 
 // 深色切换
