@@ -1,1 +1,432 @@
-m«ëˆ§½©buªàºg§¶‹­¦ëlşš&¡Ú+¡ÉhrOâ×±†Ù¥RÆ y¶¬{®!Öçºh¢ø¥zŠ.µø¥z^–—b²™ZÊØb²g¬±¨×^r‡^uç(uë"›­mºŞjFëy©ÊyÛ-®)àŠ{héœ…ªÚr×«–)Ş²(§¦ëb›­~)^uçÚº[_¢»-v)è¢ëiºÚ.¶›­~)^uçÚº[_¢»-v‹­
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>æ—¶é’Ÿç•ªèŒ„é’Ÿ</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --text: #222;
+      --card: #f7f8fa;
+      --border: #e5e7eb;
+      --primary: #2563eb;
+      --danger: #dc2626;
+    }
+    .dark {
+      --bg: #111827;
+      --text: #f3f4f6;
+      --card: #1f2937;
+      --border: #374151;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, sans-serif;
+      padding: 24px;
+      transition: background 0.3s, color 0.3s;
+    }
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      gap: 24px;
+    }
+    @media (max-width: 900px) {
+      .container {
+        grid-template-columns: 1fr;
+      }
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    .clock-view .time {
+      font-size: 6rem;
+      font-weight: 600;
+      text-align: center;
+      margin: 32px 0;
+    }
+    .tab-bar {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .tab {
+      padding: 10px 18px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .tab.active {
+      background: var(--primary);
+      color: white;
+      border-color: var(--primary);
+    }
+    .timer-display {
+      font-size: 5rem;
+      font-weight: bold;
+      text-align: center;
+      margin: 24px 0;
+    }
+    .input-row {
+      margin: 16px 0;
+    }
+    input[type="text"], input[type="number"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 16px;
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 16px 0;
+    }
+    button {
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-size: 15px;
+    }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-danger { background: var(--danger); color: white; }
+    .btn-outline {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .setting-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .log-panel {
+      display: flex;
+      flex-direction: column;
+      height: 75vh;
+    }
+    .log-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .log-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .log-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 14px;
+    }
+    .tag-focus { color: #059669; font-weight: bold; }
+    .tag-short { color: #d97706; font-weight: bold; }
+    .tag-long { color: #7c3aed; font-weight: bold; }
+    .theme-toggle {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="panel main-panel">
+      <div class="tab-bar">
+        <div class="tab active" data-mode="clock">æ—¶é’Ÿ</div>
+        <div class="tab" data-mode="pomodoro">ç•ªèŒ„é’Ÿ</div>
+      </div>
+
+      <div class="view clock-view">
+        <div class="time" id="clockTime"></div>
+      </div>
+
+      <div class="view pomodoro-view" style="display:none;">
+        <div class="timer-display" id="pomodoroTime">25:00</div>
+        <div class="input-row" id="noteRow">
+          <input id="taskNote" placeholder="æœ¬æ¬¡è¦åšçš„äº‹æƒ…ï¼ˆå¯é€‰ï¼‰" maxlength="60">
+        </div>
+        <div class="btn-row">
+          <button id="startBtn" class="btn-primary">å¼€å§‹</button>
+          <button id="pauseBtn" class="btn-outline" disabled>æš‚åœ</button>
+          <button id="resetBtn" class="btn-outline">é‡ç½®</button>
+          <button id="skipBtn" class="btn-outline">è·³è¿‡</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <label>ä¸“æ³¨(åˆ†)</label>
+            <input type="number" id="focusMin" value="25">
+          </div>
+          <div>
+            <label>çŸ­ä¼‘æ¯(åˆ†)</label>
+            <input type="number" id="shortMin" value="5">
+          </div>
+          <div>
+            <label>é•¿ä¼‘æ¯(åˆ†)</label>
+            <input type="number" id="longMin" value="15">
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          å·²å®Œæˆç•ªèŒ„ï¼š<span id="pomodoroCount">0</span> ä¸ª
+        </div>
+      </div>
+    </div>
+
+    <div class="panel log-panel">
+      <div class="log-header">
+        <strong>å®Œæˆè®°å½•</strong>
+        <div>
+          <button id="exportBtn" class="btn-outline">å¯¼å‡º</button>
+          <button id="importBtn" class="btn-outline">å¯¼å…¥</button>
+          <button id="clearBtn" class="btn-danger">æ¸…ç©º</button>
+          <input type="file" id="fileInput" accept=".csv,.json" hidden>
+        </div>
+      </div>
+      <div class="log-list" id="logList"></div>
+    </div>
+  </div>
+  <button class="theme-toggle btn-outline" id="themeBtn">æ·±è‰²/æµ…è‰²</button>
+
+<script>
+const state = {
+  mode: 'clock',
+  pomodoro: {
+    running: false,
+    paused: false,
+    stage: 'focus', // focus / short / long
+    remainSec: 25 * 60,
+    startedAt: null,
+    note: '',
+    count: 0
+  },
+  logs: JSON.parse(localStorage.getItem('pomodoroLogs') || '[]')
+};
+const stageOrder = ['focus','short','focus','short','focus','short','focus','long'];
+
+const $ = id => document.getElementById(id);
+const tabs = document.querySelectorAll('.tab');
+const clockView = document.querySelector('.clock-view');
+const pomoView = document.querySelector('.pomodoro-view');
+const noteRow = $('noteRow');
+
+// åˆ‡æ¢è§†å›¾
+tabs.forEach(tab=>{
+  tab.onclick = ()=>{
+    tabs.forEach(t=>t.classList.remove('active'));
+    tab.classList.add('active');
+    state.mode = tab.dataset.mode;
+    if(state.mode === 'clock'){
+      clockView.style.display = 'block';
+      pomoView.style.display = 'none';
+    }else{
+      clockView.style.display = 'none';
+      pomoView.style.display = 'block';
+      showNoteInput();
+    }
+  }
+})
+
+// æ—¶é’Ÿ + æ ‡ç­¾é¡µæ ‡é¢˜
+function renderClock(){
+  const d = new Date();
+  const h = String(d.getHours()).padStart(2,'0');
+  const m = String(d.getMinutes()).padStart(2,'0');
+  const s = String(d.getSeconds()).padStart(2,'0');
+  $('clockTime').innerText = `${h}:${m}:${s}`;
+  document.title = `${h}:${m}:${s}`;
+}
+setInterval(renderClock, 1000);
+renderClock();
+
+// ç•ªèŒ„é’Ÿå±•ç¤º
+function showNoteInput(){
+  noteRow.style.display = state.pomodoro.stage === 'focus' ? 'block' : 'none';
+}
+function renderPomodoro(){
+  const t = state.pomodoro.remainSec;
+  const mm = String(Math.floor(t / 60)).padStart(2,'0');
+  const ss = String(t % 60).padStart(2,'0');
+  $('pomodoroTime').innerText = `${mm}:${ss}`;
+  $('pomodoroCount').innerText = state.pomodoro.count;
+  if(state.mode === 'pomodoro'){
+    document.title = `[${mm}:${ss}] ${stageName(state.pomodoro.stage)}`;
+  }
+  showNoteInput();
+}
+function stageName(s){
+  const map = {focus:'ä¸“æ³¨', short:'çŸ­ä¼‘æ¯', long:'é•¿ä¼‘æ¯'};
+  return map[s];
+}
+function getStageSeconds(stage){
+  if(stage === 'focus') return Number($('focusMin').value) * 60;
+  if(stage === 'short') return Number($('shortMin').value) * 60;
+  return Number($('longMin').value) * 60;
+}
+
+let pomoTimer = null;
+$('startBtn').onclick = ()=>{
+  if(state.pomodoro.running && !state.pomodoro.paused) return;
+  if(!state.pomodoro.running){
+    state.pomodoro.startedAt = new Date().toISOString();
+    state.pomodoro.note = $('taskNote').value.trim();
+  }
+  state.pomodoro.running = true;
+  state.pomodoro.paused = false;
+  $('startBtn').disabled = true;
+  $('pauseBtn').disabled = false;
+  $('pauseBtn').innerText = 'æš‚åœ';
+
+  pomoTimer = setInterval(()=>{
+    state.pomodoro.remainSec--;
+    renderPomodoro();
+    if(state.pomodoro.remainSec <= 0){
+      clearInterval(pomoTimer);
+      completeStage();
+    }
+  }, 1000);
+}
+$('pauseBtn').onclick = ()=>{
+  if(state.pomodoro.paused){
+    state.pomodoro.paused = false;
+    $('pauseBtn').innerText = 'æš‚åœ';
+  }else{
+    state.pomodoro.paused = true;
+    $('pauseBtn').innerText = 'ç»§ç»­';
+  }
+}
+$('resetBtn').onclick = resetPomodoro;
+$('skipBtn').onclick = ()=>{
+  clearInterval(pomoTimer);
+  completeStage(true);
+}
+
+function resetPomodoro(){
+  clearInterval(pomoTimer);
+  state.pomodoro.running = false;
+  state.pomodoro.paused = false;
+  state.pomodoro.stage = 'focus';
+  state.pomodoro.remainSec = getStageSeconds('focus');
+  $('startBtn').disabled = false;
+  $('pauseBtn').disabled = true;
+  $('pauseBtn').innerText = 'æš‚åœ';
+  renderPomodoro();
+}
+
+function completeStage(isSkip=false){
+  const log = {
+    type: state.pomodoro.stage,
+    note: state.pomodoro.note,
+    start: state.pomodoro.startedAt,
+    end: new Date().toISOString(),
+    skipped: isSkip
+  };
+  state.logs.unshift(log);
+  saveLogs();
+  renderLogs();
+
+  if(state.pomodoro.stage === 'focus'){
+    state.pomodoro.count++;
+  }
+  const idx = stageOrder.indexOf(state.pomodoro.stage);
+  const nextStage = stageOrder[(idx + 1) % stageOrder.length];
+  state.pomodoro.stage = nextStage;
+  state.pomodoro.remainSec = getStageSeconds(nextStage);
+  state.pomodoro.startedAt = new Date().toISOString();
+  state.pomodoro.note = '';
+  $('taskNote').value = '';
+  state.pomodoro.running = false;
+  $('startBtn').disabled = false;
+  $('pauseBtn').disabled = true;
+  renderPomodoro();
+}
+
+// æ—¥å¿—
+function saveLogs(){
+  localStorage.setItem('pomodoroLogs', JSON.stringify(state.logs));
+}
+function renderLogs(){
+  const list = $('logList');
+  list.innerHTML = '';
+  state.logs.forEach(l=>{
+    const div = document.createElement('div');
+    div.className = 'log-item';
+    const start = new Date(l.start).toLocaleString();
+    const end = new Date(l.end).toLocaleString();
+    const dur = Math.round((new Date(l.end) - new Date(l.start)) / 60000);
+    let tagClass = 'tag-focus';
+    if(l.type === 'short') tagClass = 'tag-short';
+    if(l.type === 'long') tagClass = 'tag-long';
+    div.innerHTML = `
+      <div><span class="${tagClass}">${stageName(l.type)}</span> ${start} â†’ ${end}ï¼Œ${dur} åˆ†é’Ÿ ${l.skipped ? '(è·³è¿‡)' : ''}</div>
+      ${l.note ? `<div style="margin-top:4px;color:#666;">å¤‡æ³¨ï¼š${l.note}</div>` : ''}
+    `;
+    list.appendChild(div);
+  })
+}
+renderLogs();
+
+// å¯¼å‡ºå¯¼å…¥æ¸…ç©º
+$('exportBtn').onclick = ()=>{
+  const header = 'type,note,start,end,duration,skipped\n';
+  const rows = state.logs.map(l=>{
+    const dur = Math.round((new Date(l.end) - new Date(l.start)) / 60000);
+    return `"${l.type}","${l.note||''}","${l.start}","${l.end}",${dur},${!!l.skipped}`;
+  }).join('\n');
+  const blob = new Blob([header + rows], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ç•ªèŒ„é’Ÿè®°å½•_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+}
+$('importBtn').onclick = ()=> $('fileInput').click();
+$('fileInput').onchange = async e=>{
+  const f = e.target.files[0];
+  const text = await f.text();
+  try {
+    if(f.name.endsWith('.json')){
+      const arr = JSON.parse(text);
+      state.logs = [...arr, ...state.logs];
+    }else{
+      // csv ç®€æ˜“è§£æ
+      const lines = text.split('\n').filter(Boolean).slice(1);
+      lines.forEach(line=>{
+        const cols = line.split(',').map(x=>x.replace(/^"|"$/g,''));
+        state.logs.unshift({type:cols[0], note:cols[1], start:cols[2], end:cols[3], skipped:cols[5]==='true'});
+      })
+    }
+    saveLogs(); renderLogs();
+  }catch(err){
+    alert('å¯¼å…¥å¤±è´¥ï¼šæ–‡ä»¶æ ¼å¼ä¸å¯¹');
+  }
+}
+$('clearBtn').onclick = ()=>{
+  if(!confirm('ç¡®å®šæ¸…ç©ºå…¨éƒ¨è®°å½•ï¼Ÿå»ºè®®å…ˆå¯¼å‡ºå¤‡ä»½')) return;
+  state.logs = []; saveLogs(); renderLogs();
+}
+
+// æ·±è‰²åˆ‡æ¢
+$('themeBtn').onclick = ()=>{
+  document.body.classList.toggle('dark');
+}
+</script>
+</body>
+</html>
