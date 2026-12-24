@@ -391,6 +391,8 @@ const state = {
     stage: 'focus', // focus / short / long
     stageIndex: 0,
     remainSec: 25 * 60,
+    deadlineMs: null,
+    pausedRemainingMs: 0,
     startedAt: null,
     note: '',
     count: 0
@@ -437,6 +439,7 @@ function renderClock(){
   const m = String(d.getMinutes()).padStart(2,'0');
   const s = String(d.getSeconds()).padStart(2,'0');
   $('clockTime').innerText = `${h}:${m}:${s}`;
+  syncPomodoro(d.getTime());
   updateDocumentTitle();
   const todayKey = dayKey(d);
   if(todayKey !== currentDayKey){
@@ -447,6 +450,11 @@ function renderClock(){
 }
 setInterval(renderClock, 1000);
 renderClock();
+document.addEventListener('visibilitychange', ()=>{
+  if(!document.hidden) renderClock();
+});
+window.addEventListener('focus', renderClock);
+window.addEventListener('pageshow', renderClock);
 
 // 番茄钟展示
 function showNoteInput(){
@@ -505,47 +513,64 @@ function formatFocusDuration(totalMinutes){
   return `${hours} 小时 ${minutes} 分钟`;
 }
 
-let pomoTimer = null;
-$('startBtn').onclick = ()=>{
-  if(state.pomodoro.running && !state.pomodoro.paused) return;
-  if(!state.pomodoro.running){
-    state.pomodoro.startedAt = new Date().toISOString();
-    state.pomodoro.note = $('taskNote').value.trim();
+function syncPomodoro(now){
+  const timer = state.pomodoro;
+  if(timer.deadlineMs === null) return;
+  const remainingMs = timer.deadlineMs - now;
+  if(remainingMs <= 0){
+    completeStage(false, timer.deadlineMs);
+    return;
   }
-  state.pomodoro.running = true;
-  state.pomodoro.paused = false;
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  if(remainingSec !== timer.remainSec){
+    timer.remainSec = remainingSec;
+    renderPomodoro();
+  }
+}
+$('startBtn').onclick = ()=>{
+  const timer = state.pomodoro;
+  if(timer.running) return;
+  const now = Date.now();
+  timer.startedAt = new Date(now).toISOString();
+  timer.note = $('taskNote').value.trim();
+  timer.deadlineMs = now + timer.remainSec * 1000;
+  timer.running = true;
+  timer.paused = false;
   $('startBtn').disabled = true;
   $('pauseBtn').disabled = false;
   $('pauseBtn').innerText = '暂停';
+  syncPomodoro(now);
   updateDocumentTitle();
-
-  pomoTimer = setInterval(()=>{
-    if(state.pomodoro.paused) return;
-    state.pomodoro.remainSec--;
-    renderPomodoro();
-    if(state.pomodoro.remainSec <= 0){
-      clearInterval(pomoTimer);
-      completeStage();
-    }
-  }, 1000);
 }
 $('pauseBtn').onclick = ()=>{
-  if(state.pomodoro.paused){
-    state.pomodoro.paused = false;
+  const timer = state.pomodoro;
+  if(!timer.running) return;
+  const now = Date.now();
+  if(timer.paused){
+    timer.deadlineMs = now + timer.pausedRemainingMs;
+    timer.pausedRemainingMs = 0;
+    timer.paused = false;
     $('pauseBtn').innerText = '暂停';
-  }else{
-    state.pomodoro.paused = true;
-    $('pauseBtn').innerText = '继续';
+    return;
   }
+  syncPomodoro(now);
+  if(!timer.running) return;
+  timer.pausedRemainingMs = timer.deadlineMs - now;
+  timer.deadlineMs = null;
+  timer.paused = true;
+  $('pauseBtn').innerText = '继续';
 }
 $('resetBtn').onclick = resetPomodoro;
 $('skipBtn').onclick = ()=>{
-  clearInterval(pomoTimer);
-  completeStage(true);
+  const now = Date.now();
+  const deadline = state.pomodoro.deadlineMs;
+  if(deadline !== null && deadline <= now) syncPomodoro(now);
+  else completeStage(true, now);
 }
 
 function resetPomodoro(){
-  clearInterval(pomoTimer);
+  state.pomodoro.deadlineMs = null;
+  state.pomodoro.pausedRemainingMs = 0;
   state.pomodoro.running = false;
   state.pomodoro.paused = false;
   state.pomodoro.stageIndex = 0;
@@ -557,12 +582,15 @@ function resetPomodoro(){
   renderPomodoro();
 }
 
-function completeStage(isSkip=false){
+function completeStage(isSkip, endedAtMs){
+  state.pomodoro.deadlineMs = null;
+  state.pomodoro.pausedRemainingMs = 0;
+  state.pomodoro.paused = false;
   const log = {
     type: state.pomodoro.stage,
     note: state.pomodoro.note,
     start: state.pomodoro.startedAt,
-    end: new Date().toISOString(),
+    end: new Date(endedAtMs).toISOString(),
     skipped: isSkip
   };
   state.logs.unshift(log);
@@ -579,6 +607,7 @@ function completeStage(isSkip=false){
   state.pomodoro.running = false;
   $('startBtn').disabled = false;
   $('pauseBtn').disabled = true;
+  $('pauseBtn').innerText = '暂停';
   renderPomodoro();
 }
 
