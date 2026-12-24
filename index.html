@@ -218,10 +218,32 @@
     .log-panel { min-height: 650px; max-height: 650px; padding: 24px 18px 18px; display: flex; flex-direction: column; }
     .log-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 0 6px 16px; border-bottom: 1px solid var(--border); }
     .log-title { font-size: 16px; }
-    .log-subtitle { color: var(--muted); font-size: 12px; margin-top: 4px; }
-    .log-actions { display: flex; align-items: center; gap: 2px; }
+    .log-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
     .log-actions button { min-height: 34px; padding: 7px 8px; color: var(--muted); font-size: 12px; }
     .log-actions button:hover { color: var(--text); background: var(--surface-soft); }
+    .log-date-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-top: 10px; }
+    .date-arrow { min-width: 36px; padding-inline: 8px; font-size: 19px; }
+    .log-day-summary { padding: 7px 6px 9px; color: var(--muted); font-size: 13px; }
+    .calendar-dialog {
+      position: fixed; inset: 0; margin: auto; width: min(570px, calc(100% - 20px));
+      max-height: calc(100% - 24px); padding: clamp(10px, 4vw, 24px);
+      overflow: auto; border: 1px solid var(--border); border-radius: 20px;
+      color: var(--text); background: var(--surface); box-shadow: var(--shadow);
+    }
+    .calendar-dialog::backdrop { background: rgba(8, 15, 30, 0.62); }
+    .calendar-heading, .month-navigation { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .calendar-heading h2 { font-size: 18px; }
+    .month-navigation { margin-top: 12px; }
+    .calendar-total { margin: 8px 0 12px; text-align: center; color: var(--muted); font-size: 13px; }
+    .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+    .calendar-weekday { padding-block: 5px; color: var(--muted); font-size: 12px; }
+    .calendar-day {
+      display: grid; place-content: center; gap: 3px; min-height: 56px; min-width: 0;
+      padding: 3px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-soft);
+    }
+    .calendar-day:hover, .calendar-day[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
+    .calendar-day[aria-current="date"] .calendar-date { color: var(--primary); text-decoration: underline; }
+    .calendar-duration { color: var(--muted); font-size: 11px; line-height: 1.25; overflow-wrap: anywhere; }
     .log-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 4px 4px; scrollbar-width: thin; }
     .log-item { border: 1px solid var(--border); background: var(--surface-soft); border-radius: 14px; padding: 13px 14px; font-size: 13px; }
     .log-item-top { display: flex; align-items: center; gap: 9px; }
@@ -326,20 +348,39 @@
         <div class="log-header">
           <div>
             <h2 class="log-title" id="logTitle">完成记录</h2>
-            <div class="log-subtitle">每一次专注，都算数</div>
           </div>
           <div class="log-actions">
             <button id="exportBtn" type="button">导出</button>
             <button id="importBtn" type="button">导入</button>
-            <button id="clearBtn" class="btn-danger" type="button">清空</button>
+            <button id="clearBtn" class="btn-danger" type="button">清空全部记录</button>
             <input type="file" id="fileInput" accept=".csv,.json" hidden>
           </div>
         </div>
-        <div class="log-list" id="logList" aria-live="polite"></div>
+        <div class="log-date-bar">
+          <button class="date-arrow" id="previousDay" type="button" aria-label="前一天">‹</button>
+          <button class="date-arrow" id="nextDay" type="button" aria-label="后一天">›</button>
+          <button class="btn-outline" id="openCalendar" type="button" aria-haspopup="dialog">月历总览</button>
+          <button id="backToToday" type="button" hidden>回到今天</button>
+        </div>
+        <p class="log-day-summary" id="logDaySummary" aria-live="polite"></p>
+        <div class="log-list" id="logList"></div>
       </aside>
     </main>
     <footer class="app-footer">数据仅保存在当前浏览器 · 请定期导出备份</footer>
   </div>
+  <dialog class="calendar-dialog" id="calendarDialog" aria-labelledby="calendarTitle">
+    <div class="calendar-heading">
+      <h2 id="calendarTitle">专注月历</h2>
+      <form method="dialog"><button class="btn-outline" type="submit" autofocus>关闭</button></form>
+    </div>
+    <div class="month-navigation">
+      <button class="date-arrow" id="previousMonth" type="button" aria-label="上个月">‹</button>
+      <strong id="calendarMonth"></strong>
+      <button class="date-arrow" id="nextMonth" type="button" aria-label="下个月">›</button>
+    </div>
+    <p class="calendar-total" id="calendarTotal" aria-live="polite"></p>
+    <div class="calendar-grid" id="calendarGrid"></div>
+  </dialog>
 
 <script>
 const state = {
@@ -363,6 +404,10 @@ const tabs = document.querySelectorAll('.tab');
 const clockView = document.querySelector('.clock-view');
 const pomoView = document.querySelector('.pomodoro-view');
 const noteRow = $('noteRow');
+let recordsByDay = new Map();
+let selectedDay = null;
+let calendarMonth;
+let currentDayKey = dayKey(new Date());
 
 // 切换视图
 tabs.forEach(tab=>{
@@ -393,6 +438,12 @@ function renderClock(){
   const s = String(d.getSeconds()).padStart(2,'0');
   $('clockTime').innerText = `${h}:${m}:${s}`;
   updateDocumentTitle();
+  const todayKey = dayKey(d);
+  if(todayKey !== currentDayKey){
+    currentDayKey = todayKey;
+    renderSelectedDay();
+    renderPomodoro();
+  }
 }
 setInterval(renderClock, 1000);
 renderClock();
@@ -442,25 +493,10 @@ function getStageSeconds(stage){
   return Number($('longMin').value) * 60;
 }
 function getTodayFocusStats(){
-  const today = new Date();
-  const sessions = state.logs.filter(log=>{
-    if(log.type !== 'focus' || log.skipped) return false;
-    const completedAt = new Date(log.end);
-    if(Number.isNaN(completedAt.getTime())) return false;
-    return completedAt.getFullYear() === today.getFullYear()
-      && completedAt.getMonth() === today.getMonth()
-      && completedAt.getDate() === today.getDate();
-  });
-  const totalMs = sessions.reduce((sum, log)=>{
-    const start = new Date(log.start).getTime();
-    const end = new Date(log.end).getTime();
-    return Number.isFinite(start) && Number.isFinite(end) && end >= start
-      ? sum + (end - start)
-      : sum;
-  }, 0);
+  const day = recordsByDay.get(dayKey(new Date()));
   return {
-    count: sessions.length,
-    totalMinutes: Math.round(totalMs / 60000)
+    count: day?.focusCount ?? 0,
+    totalMinutes: Math.round((day?.focusMs ?? 0) / 60000)
   };
 }
 function formatFocusDuration(totalMinutes){
@@ -551,13 +587,47 @@ function saveLogs(){
   localStorage.setItem('pomodoroLogs', JSON.stringify(state.logs));
 }
 function renderLogs(){
+  recordsByDay = new Map();
+  for(const log of state.logs){
+    if(!log?.end) continue;
+    const end = new Date(log.end);
+    if(!Number.isFinite(end.getTime())) continue;
+    const key = dayKey(end);
+    if(!recordsByDay.has(key)) recordsByDay.set(key, {logs: [], focusCount: 0, focusMs: 0});
+    const day = recordsByDay.get(key);
+    day.logs.push(log);
+    if(log.type !== 'focus' || log.skipped) continue;
+    day.focusCount++;
+    const start = log.start == null ? NaN : new Date(log.start).getTime();
+    if(Number.isFinite(start) && end >= start) day.focusMs += end - start;
+  }
+  renderSelectedDay();
+}
+function dayKey(date){
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].join('-');
+}
+function setSelectedDay(date){
+  selectedDay = dayKey(date) === dayKey(new Date()) ? null : date;
+  renderSelectedDay();
+  $('logList').scrollTop = 0;
+}
+function renderSelectedDay(){
+  const today = new Date();
+  const date = selectedDay ?? today;
+  const isToday = dayKey(date) === dayKey(today);
+  const day = recordsByDay.get(dayKey(date));
+  const label = date.toLocaleDateString('zh-CN', {year:'numeric', month:'long', day:'numeric'});
+  $('logDaySummary').textContent = `${isToday ? '今天' : label} · ${day?.focusCount ?? 0} 个番茄 · 专注 ${formatFocusDuration(Math.round((day?.focusMs ?? 0) / 60000))}`;
+  $('backToToday').hidden = isToday;
+  $('nextDay').disabled = isToday;
+  if($('calendarDialog').open) renderCalendar();
   const list = $('logList');
   list.innerHTML = '';
-  if(!state.logs.length){
-    list.innerHTML = '<div class="empty-state"><strong>还没有完成记录</strong>完成一次专注后，记录会出现在这里。</div>';
+  if(!day?.logs.length){
+    list.innerHTML = '<div class="empty-state"><strong>这一天还没有完成记录</strong></div>';
     return;
   }
-  state.logs.forEach(l=>{
+  [...day.logs].sort((a, b)=>new Date(b.end) - new Date(a.end)).forEach(l=>{
     const div = document.createElement('div');
     div.className = 'log-item';
     const startDate = new Date(l.start);
@@ -580,6 +650,81 @@ function renderLogs(){
     list.appendChild(div);
   })
 }
+function renderCalendar(){
+  const year = calendarMonth.getFullYear();
+  const month = calendarMonth.getMonth();
+  const today = new Date();
+  const selectedKey = dayKey(selectedDay ?? today);
+  const todayKey = dayKey(today);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const firstWeekday = (calendarMonth.getDay() + 6) % 7;
+  const grid = $('calendarGrid');
+  const fragment = document.createDocumentFragment();
+  let monthMs = 0;
+  for(const name of ['一','二','三','四','五','六','日']){
+    const weekday = document.createElement('span');
+    weekday.className = 'calendar-weekday';
+    weekday.textContent = name;
+    fragment.appendChild(weekday);
+  }
+  for(let i = 0; i < firstWeekday; i++) fragment.appendChild(document.createElement('span'));
+  for(let number = 1; number <= daysInMonth; number++){
+    const date = new Date(year, month, number);
+    const key = dayKey(date);
+    const focusMs = recordsByDay.get(key)?.focusMs ?? 0;
+    monthMs += focusMs;
+    const minutes = Math.round(focusMs / 60000);
+    const hours = Math.floor(minutes / 60);
+    let compact = '—';
+    if(focusMs > 0) compact = hours ? `${hours}小时${minutes % 60 ? `${minutes % 60}分` : ''}` : (minutes ? `${minutes}分` : '<1分');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'calendar-day';
+    button.disabled = date > today;
+    button.setAttribute('aria-pressed', String(key === selectedKey));
+    if(key === todayKey) button.setAttribute('aria-current', 'date');
+    button.setAttribute('aria-label', `${month + 1}月${number}日，${focusMs > 0 ? `专注${compact}` : '无专注时长'}`);
+    const dayNumber = document.createElement('span');
+    dayNumber.className = 'calendar-date';
+    dayNumber.textContent = number;
+    const duration = document.createElement('span');
+    duration.className = 'calendar-duration';
+    duration.textContent = compact;
+    button.append(dayNumber, duration);
+    button.onclick = ()=>{
+      $('calendarDialog').close();
+      setSelectedDay(date);
+    };
+    fragment.appendChild(button);
+  }
+  grid.replaceChildren(fragment);
+  $('calendarMonth').textContent = `${year}年${month + 1}月`;
+  $('calendarTotal').textContent = `本月累计专注 ${formatFocusDuration(Math.round(monthMs / 60000))}`;
+  $('nextMonth').disabled = year === today.getFullYear() && month === today.getMonth();
+}
+function shiftDay(offset){
+  const date = new Date(selectedDay ?? new Date());
+  date.setDate(date.getDate() + offset);
+  setSelectedDay(date);
+}
+function shiftMonth(offset){
+  calendarMonth = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + offset, 1);
+  renderCalendar();
+}
+$('previousDay').onclick = ()=>shiftDay(-1);
+$('nextDay').onclick = ()=>shiftDay(1);
+$('backToToday').onclick = ()=>{
+  setSelectedDay(new Date());
+  $('openCalendar').focus();
+};
+$('openCalendar').onclick = ()=>{
+  const date = selectedDay ?? new Date();
+  calendarMonth = new Date(date.getFullYear(), date.getMonth(), 1);
+  renderCalendar();
+  $('calendarDialog').showModal();
+};
+$('previousMonth').onclick = ()=>shiftMonth(-1);
+$('nextMonth').onclick = ()=>shiftMonth(1);
 function escapeHtml(value){
   return String(value).replace(/[&<>"']/g, char=>({
     '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#039;'
@@ -613,7 +758,7 @@ $('fileInput').onchange = async e=>{
       state.logs = [...arr, ...state.logs];
     }else{
       // csv 简易解析
-      const lines = text.split('\n').filter(Boolean).slice(1);
+      const lines = text.split(/\r?\n/).filter(Boolean).slice(1);
       lines.forEach(line=>{
         const cols = line.split(',').map(x=>x.replace(/^"|"$/g,''));
         state.logs.unshift({type:cols[0], note:cols[1], start:cols[2], end:cols[3], skipped:cols[5]==='true'});
