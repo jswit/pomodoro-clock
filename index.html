@@ -429,6 +429,7 @@ tabs.forEach(tab=>{
       pomoView.hidden = false;
       showNoteInput();
     }
+    renderClock();
   }
 })
 
@@ -438,7 +439,7 @@ function renderClock(){
   const h = String(d.getHours()).padStart(2,'0');
   const m = String(d.getMinutes()).padStart(2,'0');
   const s = String(d.getSeconds()).padStart(2,'0');
-  $('clockTime').innerText = `${h}:${m}:${s}`;
+  $('clockTime').textContent = `${h}:${m}:${s}`;
   syncPomodoro(d.getTime());
   updateDocumentTitle();
   const todayKey = dayKey(d);
@@ -461,10 +462,9 @@ function showNoteInput(){
   noteRow.style.display = state.pomodoro.stage === 'focus' ? 'block' : 'none';
 }
 function renderPomodoro(){
-  const t = state.pomodoro.remainSec;
-  const mm = String(Math.floor(t / 60)).padStart(2,'0');
-  const ss = String(t % 60).padStart(2,'0');
-  $('pomodoroTime').innerText = `${mm}:${ss}`;
+  const time = formatCountdown(state.pomodoro.remainSec);
+  const [mm, ss] = time.split(':');
+  $('pomodoroTime').textContent = time;
   const todayStats = getTodayFocusStats();
   state.pomodoro.count = todayStats.count;
   $('pomodoroCount').innerText = state.pomodoro.count;
@@ -478,18 +478,15 @@ function renderPomodoro(){
   showNoteInput();
 }
 function updateDocumentTitle(){
-  if(state.pomodoro.running && state.pomodoro.stage === 'focus'){
-    const t = state.pomodoro.remainSec;
-    const mm = String(Math.floor(t / 60)).padStart(2,'0');
-    const ss = String(t % 60).padStart(2,'0');
-    document.title = `${mm}:${ss} · 专注`;
-    return;
-  }
-  const now = new Date();
-  const h = String(now.getHours()).padStart(2,'0');
-  const m = String(now.getMinutes()).padStart(2,'0');
-  const s = String(now.getSeconds()).padStart(2,'0');
-  document.title = `${h}:${m}:${s}`;
+  const {remainSec, stage} = state.pomodoro;
+  document.title = state.mode === 'pomodoro'
+    ? `${formatCountdown(remainSec)} · ${stageName(stage)}`
+    : $('clockTime').textContent;
+}
+function formatCountdown(seconds){
+  const minutes = String(Math.floor(seconds / 60)).padStart(2,'0');
+  const remainder = String(seconds % 60).padStart(2,'0');
+  return `${minutes}:${remainder}`;
 }
 function stageName(s){
   const map = {focus:'专注', short:'短休息', long:'长休息'};
