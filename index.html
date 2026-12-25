@@ -140,12 +140,15 @@
     .pomodoro-view { text-align: center; }
     .task-plan {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-      gap: 8px; width: min(100%, 560px); margin: 0 auto 20px; padding: 8px 12px;
+      gap: 8px; margin: 0 0 12px; padding: 8px 12px;
       border: 1px solid var(--border); border-radius: 12px; background: var(--surface-soft); text-align: left;
     }
     .task-status { flex: 1 1 140px; min-width: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
     .task-status strong { display: block; color: var(--text); }
     .task-plan button, .task-list button { padding-inline: 9px; }
+    .focus-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, 112px); gap: 8px; text-align: left; }
+    .focus-fields label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: 12px; }
+    .focus-fields input { min-width: 0; }
     .task-form { display: grid; gap: 12px; margin-block: 18px; }
     .task-form label { display: grid; gap: 5px; font-size: 14px; }
     .record-form input, .record-form select {
@@ -328,11 +331,6 @@
         </div>
 
         <div class="view pomodoro-view" id="pomodoroPanel" role="tabpanel" aria-labelledby="pomodoroTab">
-          <div class="task-plan">
-            <div class="task-status" aria-live="polite"><strong id="currentTaskName">临时专注</strong><span id="currentTaskProgress"></span></div>
-            <button class="btn-outline" id="openTasks" type="button" aria-haspopup="dialog">任务计划</button>
-            <button class="btn-outline" id="finishTask" type="button" hidden>完成任务</button>
-          </div>
           <div class="stage-badge" id="stageBadge"><span class="stage-dot"></span><span id="stageLabel">专注时间</span></div>
           <div class="timer-display" id="pomodoroTime" role="timer" aria-label="剩余时间">25:00</div>
           <div class="session-summary">
@@ -341,8 +339,20 @@
           </div>
 
           <div class="control-stack">
+            <div class="task-plan">
+              <div class="task-status" aria-live="polite"><strong id="currentTaskName">临时专注</strong><span id="currentTaskProgress"></span></div>
+              <button class="btn-outline" id="openTasks" type="button" aria-haspopup="dialog">任务计划</button>
+              <button class="btn-outline" id="finishTask" type="button" hidden>完成任务</button>
+            </div>
             <div class="input-row" id="noteRow">
-              <input id="taskNote" type="text" aria-label="本次专注事项" placeholder="本次要做的事情（可选）" maxlength="60">
+              <div class="focus-fields">
+                <label><span id="focusNoteLabel">本次要做的事情</span>
+                  <input id="taskNote" type="text" placeholder="例如：高项第五章刷题" maxlength="60">
+                </label>
+                <label>预计番茄数
+                  <input id="focusEstimate" type="number" min="1" max="999" step="1" inputmode="numeric" placeholder="可选">
+                </label>
+              </div>
             </div>
             <div class="btn-row">
               <button id="startBtn" class="btn-primary" type="button">开始专注</button>
@@ -605,6 +615,15 @@ function renderTaskPlan(){
   $('leaveTask').hidden = !task;
   $('openTasks').disabled = state.pomodoro.running;
   $('finishTask').disabled = state.pomodoro.running;
+  $('focusEstimate').disabled = state.pomodoro.running;
+  $('taskNote').readOnly = state.pomodoro.running;
+  $('focusNoteLabel').textContent = task ? '本轮备注（可选）' : '本次要做的事情';
+  $('taskNote').placeholder = task ? '例如：完成第 1–10 题' : '例如：高项第五章刷题';
+}
+function resetFocusFields(task){
+  $('taskNote').value = '';
+  $('taskNote').setCustomValidity('');
+  $('focusEstimate').value = task?.estimate ?? '';
 }
 function saveTaskPlan(){
   localStorage.setItem('pomodoroTaskPlan', JSON.stringify(taskPlan));
@@ -612,8 +631,9 @@ function saveTaskPlan(){
 }
 function selectTask(task){
   taskPlan.activeId = task?.id ?? null;
+  resetFocusFields(task);
   saveTaskPlan();
-  $('taskDialog').close();
+  if($('taskDialog').open) $('taskDialog').close();
 }
 function createTask(name, estimate){
   const task = {id: crypto.randomUUID(), name, estimate, completed:0, done:false};
@@ -678,21 +698,50 @@ $('taskForm').onsubmit = event=>{
   $('taskForm').reset();
 };
 $('taskName').oninput = ()=>$('taskName').setCustomValidity('');
+$('taskNote').oninput = ()=>$('taskNote').setCustomValidity('');
+$('focusEstimate').oninput = ()=>$('taskNote').setCustomValidity('');
 $('leaveTask').onclick = ()=>selectTask(null);
 $('finishTask').onclick = ()=>{
   const task = activeTask();
   if(!task || state.pomodoro.running) return;
   task.done = true;
-  taskPlan.activeId = null;
-  saveTaskPlan();
+  selectTask(null);
   $('openTasks').focus();
 };
+function prepareFocusNote(){
+  const noteInput = $('taskNote');
+  const estimateInput = $('focusEstimate');
+  const note = noteInput.value.trim();
+  if(!estimateInput.reportValidity()) return null;
+  const task = activeTask();
+  if(!estimateInput.value){
+    if(task) estimateInput.value = task.estimate;
+    return note;
+  }
+  const estimate = estimateInput.valueAsNumber;
+  if(task){
+    if(task.estimate !== estimate){
+      task.estimate = estimate;
+      saveTaskPlan();
+    }
+    return note;
+  }
+  if(!note){
+    noteInput.setCustomValidity('请填写本次要做的事情，以便保存任务。');
+    noteInput.reportValidity();
+    return null;
+  }
+  createTask(note, estimate);
+  return '';
+}
 $('startBtn').onclick = ()=>{
   const timer = state.pomodoro;
   if(timer.running) return;
+  const note = timer.stage === 'focus' ? prepareFocusNote() : '';
+  if(note === null) return;
   const now = Date.now();
   timer.startedAt = new Date(now).toISOString();
-  timer.note = $('taskNote').value.trim();
+  timer.note = note;
   timer.deadlineMs = now + timer.remainSec * 1000;
   timer.running = true;
   timer.paused = false;
@@ -1067,6 +1116,7 @@ renderThemeButton();
     }
   });
 });
+resetFocusFields(activeTask());
 renderTaskPlan();
 renderPomodoro();
 </script>
