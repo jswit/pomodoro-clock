@@ -342,6 +342,7 @@
             <div class="task-plan">
               <div class="task-status" aria-live="polite"><strong id="currentTaskName">临时专注</strong><span id="currentTaskProgress"></span></div>
               <button class="btn-outline" id="openTasks" type="button" aria-haspopup="dialog">任务计划</button>
+              <button class="btn-outline" id="leaveTask" type="button" hidden>切回临时专注</button>
               <button class="btn-outline" id="finishTask" type="button" hidden>完成任务</button>
             </div>
             <div class="input-row" id="noteRow">
@@ -437,7 +438,6 @@
       <label>预计番茄数<input id="taskEstimate" type="number" value="3" min="1" max="999" step="1" required></label>
       <div class="task-form-actions">
         <button class="btn-primary" type="submit">创建任务</button>
-        <button class="btn-outline" id="leaveTask" type="button" hidden>切回临时专注</button>
       </div>
     </form>
     <h3 class="log-title">最近任务</h3>
@@ -614,6 +614,7 @@ function renderTaskPlan(){
   $('finishTask').hidden = !task;
   $('leaveTask').hidden = !task;
   $('openTasks').disabled = state.pomodoro.running;
+  $('leaveTask').disabled = state.pomodoro.running;
   $('finishTask').disabled = state.pomodoro.running;
   $('focusEstimate').disabled = state.pomodoro.running;
   $('taskNote').readOnly = state.pomodoro.running;
@@ -700,13 +701,19 @@ $('taskForm').onsubmit = event=>{
 $('taskName').oninput = ()=>$('taskName').setCustomValidity('');
 $('taskNote').oninput = ()=>$('taskNote').setCustomValidity('');
 $('focusEstimate').oninput = ()=>$('taskNote').setCustomValidity('');
-$('leaveTask').onclick = ()=>selectTask(null);
+function returnToTemporaryFocus(){
+  selectTask(null);
+  resetPomodoro();
+  $('taskNote').focus();
+}
+$('leaveTask').onclick = ()=>{
+  if(activeTask() && !state.pomodoro.running) returnToTemporaryFocus();
+};
 $('finishTask').onclick = ()=>{
   const task = activeTask();
   if(!task || state.pomodoro.running) return;
   task.done = true;
-  selectTask(null);
-  $('openTasks').focus();
+  returnToTemporaryFocus();
 };
 function prepareFocusNote(){
   const noteInput = $('taskNote');
