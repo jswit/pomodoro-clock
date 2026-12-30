@@ -154,6 +154,11 @@
     .focus-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, 112px); gap: 8px; text-align: left; }
     .focus-fields label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: 12px; }
     .focus-fields input { min-width: 0; }
+    .focus-fields .focus-tag-field { grid-column: 1 / -1; }
+    .tag-summary { display: flex; flex-wrap: wrap; gap: 5px; max-height: 85px; overflow: auto; margin: 0 6px 8px; }
+    .tag-summary:empty { display: none; }
+    .tag-summary span { padding: 4px 8px; border-radius: 8px; background: var(--primary-soft); font-size: 12px; overflow-wrap: anywhere; }
+    .record-tag-button { min-height: 28px; margin-top: 5px; padding: 2px 7px; font-size: 12px; overflow-wrap: anywhere; }
     .task-form { display: grid; gap: 12px; margin-block: 18px; }
     .task-form label { display: grid; gap: 5px; font-size: 14px; }
     .record-form input, .record-form select {
@@ -359,6 +364,9 @@
                 <label>预计番茄数
                   <input id="focusEstimate" type="number" min="1" max="999" step="1" inputmode="numeric" placeholder="可选">
                 </label>
+                <label class="focus-tag-field">标签（可选）
+                  <input id="focusTag" type="text" list="focusTags" maxlength="24" placeholder="工作、备考，或输入自定义标签">
+                </label>
               </div>
             </div>
             <div class="btn-row">
@@ -408,6 +416,7 @@
           <button id="backToToday" type="button" hidden>回到今天</button>
         </div>
         <p class="log-day-summary" id="logDaySummary" aria-live="polite"></p>
+        <div class="tag-summary" id="dayTags" aria-label="当天各标签专注时长"></div>
         <div class="log-list" id="logList"></div>
       </aside>
     </main>
@@ -431,7 +440,19 @@
         <label>结束时间<input id="recordEnd" type="datetime-local" required></label>
       </div>
       <label>备注（可选）<input id="recordNote" type="text" maxlength="60" placeholder="例如：完成第五章练习"></label>
+      <label>标签（可选）<input id="recordTag" type="text" list="focusTags" maxlength="24"></label>
       <div class="task-form-actions"><button class="btn-primary" type="submit">保存记录</button></div>
+    </form>
+  </dialog>
+  <datalist id="focusTags"></datalist>
+  <dialog class="calendar-dialog" id="editTagDialog" aria-labelledby="editTagTitle">
+    <div class="calendar-heading">
+      <h2 id="editTagTitle">修改记录标签</h2>
+      <form method="dialog"><button class="btn-outline" type="submit">取消</button></form>
+    </div>
+    <form class="task-form" id="editTagForm">
+      <label>标签（留空可清除）<input id="editRecordTag" type="text" list="focusTags" maxlength="24" autofocus></label>
+      <div class="task-form-actions"><button class="btn-primary" type="submit">保存标签</button></div>
     </form>
   </dialog>
   <dialog class="calendar-dialog" id="taskDialog" aria-labelledby="taskDialogTitle">
@@ -462,6 +483,7 @@
       <button class="date-arrow" id="nextMonth" type="button" aria-label="下个月">›</button>
     </div>
     <p class="calendar-total" id="calendarTotal" aria-live="polite"></p>
+    <div class="tag-summary" id="monthTags" aria-label="本月各标签专注时长"></div>
     <div class="calendar-grid" id="calendarGrid"></div>
   </dialog>
 
@@ -478,6 +500,7 @@ const state = {
     pausedRemainingMs: 0,
     startedAt: null,
     note: '',
+    tag: '',
     count: 0
   },
   logs: JSON.parse(localStorage.getItem('pomodoroLogs') || '[]')
@@ -492,6 +515,7 @@ const noteRow = $('noteRow');
 const taskPlan = JSON.parse(localStorage.getItem('pomodoroTaskPlan') || '{"activeId":null,"runs":[]}');
 let recordsByDay = new Map();
 let selectedDay = null;
+let editingTagLog = null;
 let calendarMonth;
 let currentDayKey = dayKey(new Date());
 
@@ -636,6 +660,7 @@ function renderTaskPlan(){
   $('leaveTask').disabled = state.pomodoro.running;
   $('finishTask').disabled = state.pomodoro.running;
   $('focusEstimate').disabled = state.pomodoro.running;
+  $('focusTag').readOnly = state.pomodoro.running;
   $('taskNote').readOnly = state.pomodoro.running;
   $('focusNoteLabel').textContent = task ? '本轮备注（可选）' : '本次要做的事情';
   $('taskNote').placeholder = task ? '例如：完成第 1–10 题' : '例如：高项第五章刷题';
@@ -644,6 +669,7 @@ function resetFocusFields(task){
   $('taskNote').value = '';
   $('taskNote').setCustomValidity('');
   $('focusEstimate').value = task?.estimate ?? '';
+  $('focusTag').value = task?.tag ?? '';
 }
 function saveTaskPlan(){
   localStorage.setItem('pomodoroTaskPlan', JSON.stringify(taskPlan));
@@ -659,8 +685,8 @@ function selectTask(task){
   saveTaskPlan();
   if($('taskDialog').open) $('taskDialog').close();
 }
-function createTask(name, estimate){
-  const task = {id: crypto.randomUUID(), name, estimate, completed:0, done:false};
+function createTask(name, estimate, tag=''){
+  const task = {id: crypto.randomUUID(), name, estimate, tag, completed:0, done:false};
   selectTask(task);
 }
 function showTaskFocus(){
@@ -719,7 +745,7 @@ function renderRecentTasks(){
     repeat.className = 'btn-outline';
     repeat.textContent = '再做一次';
     repeat.onclick = ()=>{
-      createTask(task.name, task.estimate);
+      createTask(task.name, task.estimate, task.tag);
       showTaskFocus();
     };
     actions.append(repeat);
@@ -790,7 +816,7 @@ function prepareFocusNote(){
     noteInput.reportValidity();
     return null;
   }
-  createTask(note, estimate);
+  createTask(note, estimate, cleanTag($('focusTag').value));
   return '';
 }
 $('startBtn').onclick = ()=>{
@@ -801,6 +827,12 @@ $('startBtn').onclick = ()=>{
   const now = Date.now();
   timer.startedAt = new Date(now).toISOString();
   timer.note = note;
+  timer.tag = timer.stage === 'focus' ? cleanTag($('focusTag').value) : '';
+  const task = timer.stage === 'focus' ? activeTask() : null;
+  if(task && (task.tag ?? '') !== timer.tag){
+    task.tag = timer.tag;
+    saveTaskPlan();
+  }
   timer.deadlineMs = now + timer.remainSec * 1000;
   timer.running = true;
   timer.paused = false;
@@ -840,6 +872,7 @@ $('skipBtn').onclick = ()=>{
 function resetPomodoro(){
   state.pomodoro.deadlineMs = null;
   state.pomodoro.pausedRemainingMs = 0;
+  state.pomodoro.tag = '';
   state.pomodoro.running = false;
   state.pomodoro.paused = false;
   state.pomodoro.stageIndex = 0;
@@ -860,6 +893,7 @@ function completeStage(isSkip, endedAtMs){
   const log = {
     type: state.pomodoro.stage,
     note: task ? [task.name, state.pomodoro.note].filter(Boolean).join(' · ') : state.pomodoro.note,
+    tag: state.pomodoro.tag,
     start: state.pomodoro.startedAt,
     end: new Date(endedAtMs).toISOString(),
     skipped: isSkip
@@ -874,6 +908,7 @@ function completeStage(isSkip, endedAtMs){
   state.pomodoro.remainSec = getStageSeconds(nextStage);
   state.pomodoro.startedAt = new Date().toISOString();
   state.pomodoro.note = '';
+  state.pomodoro.tag = '';
   $('taskNote').value = '';
   state.pomodoro.running = false;
   $('startBtn').disabled = false;
@@ -929,6 +964,7 @@ $('recordForm').onsubmit = event=>{
   state.logs.unshift({
     type: $('recordType').value,
     note: $('recordNote').value.trim(),
+    tag: $('recordType').value === 'focus' ? cleanTag($('recordTag').value) : '',
     start: start.toISOString(),
     end: end.toISOString(),
     skipped: false
@@ -940,21 +976,57 @@ $('recordForm').onsubmit = event=>{
   $('logList').scrollTop = 0;
   renderPomodoro();
 };
+function cleanTag(value){
+  return typeof value === 'string' ? value.trim().slice(0, 24) : '';
+}
+function renderTagSummary(id, totals){
+  const items = [...totals].sort((a,b)=>b[1] - a[1]).map(([tag, ms])=>{
+    const item = document.createElement('span');
+    item.textContent = `${tag || '未分类'} · ${formatFocusDuration(Math.round(ms / 60000))}`;
+    return item;
+  });
+  $(id).replaceChildren(...items);
+}
+function editLogTag(log){
+  editingTagLog = log;
+  $('editRecordTag').value = cleanTag(log.tag);
+  $('editTagDialog').showModal();
+}
+$('editTagForm').onsubmit = event=>{
+  event.preventDefault();
+  if(!editingTagLog || !state.logs.includes(editingTagLog)) return;
+  editingTagLog.tag = cleanTag($('editRecordTag').value);
+  saveLogs();
+  $('editTagDialog').close();
+  renderLogs();
+};
 function renderLogs(){
   recordsByDay = new Map();
+  const suggestions = new Set(['工作', '备考']);
   for(const log of state.logs){
     if(!log?.end) continue;
+    const tag = cleanTag(log.tag);
+    if(tag) suggestions.add(tag);
     const end = new Date(log.end);
     if(!Number.isFinite(end.getTime())) continue;
     const key = dayKey(end);
-    if(!recordsByDay.has(key)) recordsByDay.set(key, {logs: [], focusCount: 0, focusMs: 0});
+    if(!recordsByDay.has(key)) recordsByDay.set(key, {logs: [], focusCount: 0, focusMs: 0, tags: new Map()});
     const day = recordsByDay.get(key);
     day.logs.push(log);
     if(log.type !== 'focus' || log.skipped) continue;
     day.focusCount++;
     const start = log.start == null ? NaN : new Date(log.start).getTime();
-    if(Number.isFinite(start) && end >= start) day.focusMs += end - start;
+    if(Number.isFinite(start) && end >= start){
+      const duration = end - start;
+      day.focusMs += duration;
+      day.tags.set(tag, (day.tags.get(tag) ?? 0) + duration);
+    }
   }
+  $('focusTags').replaceChildren(...[...suggestions].map(value=>{
+    const option = document.createElement('option');
+    option.value = value;
+    return option;
+  }));
   renderSelectedDay();
 }
 function dayKey(date){
@@ -972,6 +1044,7 @@ function renderSelectedDay(){
   const day = recordsByDay.get(dayKey(date));
   const label = date.toLocaleDateString('zh-CN', {year:'numeric', month:'long', day:'numeric'});
   $('logDaySummary').textContent = `${isToday ? '今天' : label} · ${day?.focusCount ?? 0} 个番茄 · 专注 ${formatFocusDuration(Math.round((day?.focusMs ?? 0) / 60000))}`;
+  renderTagSummary('dayTags', day?.tags ?? []);
   $('backToToday').hidden = isToday;
   $('nextDay').disabled = isToday;
   if($('calendarDialog').open) renderCalendar();
@@ -1001,6 +1074,14 @@ function renderSelectedDay(){
       </div>
       <div class="log-note">${date}${l.skipped ? ' · 已跳过' : ''}${l.note ? ` · ${escapeHtml(l.note)}` : ''}</div>
     `;
+    if(l.type === 'focus' && !l.skipped){
+      const tagButton = document.createElement('button');
+      tagButton.type = 'button';
+      tagButton.className = 'btn-outline record-tag-button';
+      tagButton.textContent = cleanTag(l.tag) ? `标签 · ${cleanTag(l.tag)}` : '添加标签';
+      tagButton.onclick = ()=>editLogTag(l);
+      div.appendChild(tagButton);
+    }
     list.appendChild(div);
   })
 }
@@ -1015,6 +1096,7 @@ function renderCalendar(){
   const grid = $('calendarGrid');
   const fragment = document.createDocumentFragment();
   let monthMs = 0;
+  const monthTags = new Map();
   for(const name of ['一','二','三','四','五','六','日']){
     const weekday = document.createElement('span');
     weekday.className = 'calendar-weekday';
@@ -1025,8 +1107,10 @@ function renderCalendar(){
   for(let number = 1; number <= daysInMonth; number++){
     const date = new Date(year, month, number);
     const key = dayKey(date);
-    const focusMs = recordsByDay.get(key)?.focusMs ?? 0;
+    const day = recordsByDay.get(key);
+    const focusMs = day?.focusMs ?? 0;
     monthMs += focusMs;
+    for(const [tag, ms] of day?.tags ?? []) monthTags.set(tag, (monthTags.get(tag) ?? 0) + ms);
     const minutes = Math.round(focusMs / 60000);
     const hours = Math.floor(minutes / 60);
     let compact = '—';
@@ -1054,6 +1138,7 @@ function renderCalendar(){
   grid.replaceChildren(fragment);
   $('calendarMonth').textContent = `${year}年${month + 1}月`;
   $('calendarTotal').textContent = `本月累计专注 ${formatFocusDuration(Math.round(monthMs / 60000))}`;
+  renderTagSummary('monthTags', monthTags);
   $('nextMonth').disabled = year === today.getFullYear() && month === today.getMonth();
 }
 function shiftDay(offset){
@@ -1088,11 +1173,12 @@ renderLogs();
 
 // 导出导入清空
 $('exportBtn').onclick = ()=>{
-  const header = 'type,note,start,end,duration,skipped\n';
+  const header = 'type,note,start,end,duration,skipped,tag\n';
   const rows = state.logs.map(l=>{
     const dur = Math.round((new Date(l.end) - new Date(l.start)) / 60000);
     const note = String(l.note || '').replace(/"/g, '""');
-    return `"${l.type}","${note}","${l.start}","${l.end}",${dur},${!!l.skipped}`;
+    const tag = cleanTag(l.tag).replace(/"/g, '""');
+    return `"${l.type}","${note}","${l.start}","${l.end}",${dur},${!!l.skipped},"${tag}"`;
   }).join('\n');
   const blob = new Blob([header + rows], {type:'text/csv;charset=utf-8;'});
   const url = URL.createObjectURL(blob);
@@ -1113,7 +1199,7 @@ $('fileInput').onchange = async e=>{
       state.logs = [...arr, ...state.logs];
     }else{
       const rows = parseCsv(text);
-      const imported = rows.slice(1).map(([type,note,start,end,,skipped])=>({type,note,start,end,skipped:skipped==='true'}));
+      const imported = rows.slice(1).map(([type,note,start,end,,skipped,tag])=>({type,note,start,end,skipped:skipped==='true',tag:cleanTag(tag)}));
       state.logs = [...imported.reverse(), ...state.logs];
     }
     saveLogs();
