@@ -146,6 +146,11 @@
     .task-status { flex: 1 1 140px; min-width: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
     .task-status strong { display: block; color: var(--text); }
     .task-plan button, .task-list button { padding-inline: 9px; }
+    .task-plan progress:not([hidden]) { display: block; width: min(100%, 180px); height: 6px; margin-top: 5px; accent-color: var(--primary); }
+    .task-quick-resume { width: 100%; overflow-wrap: anywhere; text-align: left; }
+    .task-group-title { margin-top: 8px; color: var(--muted); font-size: 13px; }
+    .task-create { margin-block: 14px; }
+    .task-create summary { cursor: pointer; }
     .focus-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, 112px); gap: 8px; text-align: left; }
     .focus-fields label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: 12px; }
     .focus-fields input { min-width: 0; }
@@ -340,10 +345,11 @@
 
           <div class="control-stack">
             <div class="task-plan">
-              <div class="task-status" aria-live="polite"><strong id="currentTaskName">临时专注</strong><span id="currentTaskProgress"></span></div>
+              <div class="task-status" aria-live="polite"><strong id="currentTaskName">临时专注</strong><span id="currentTaskProgress"></span><progress id="taskProgressBar" aria-hidden="true" hidden></progress></div>
               <button class="btn-outline" id="openTasks" type="button" aria-haspopup="dialog">任务计划</button>
               <button class="btn-outline" id="leaveTask" type="button" hidden>切回临时专注</button>
               <button class="btn-outline" id="finishTask" type="button" hidden>完成任务</button>
+              <button class="btn-outline task-quick-resume" id="resumeRecentTask" type="button" hidden></button>
             </div>
             <div class="input-row" id="noteRow">
               <div class="focus-fields">
@@ -433,14 +439,16 @@
       <h2 id="taskDialogTitle">任务计划</h2>
       <form method="dialog"><button class="btn-outline" type="submit">关闭</button></form>
     </div>
-    <form class="task-form" id="taskForm">
-      <label>任务名称<input id="taskName" type="text" maxlength="60" placeholder="例如：高项第五章刷题" required autofocus></label>
-      <label>预计番茄数<input id="taskEstimate" type="number" value="3" min="1" max="999" step="1" required></label>
-      <div class="task-form-actions">
-        <button class="btn-primary" type="submit">创建任务</button>
-      </div>
-    </form>
-    <h3 class="log-title">最近任务</h3>
+    <details class="task-create" id="createTaskDetails">
+      <summary>新建任务</summary>
+      <form class="task-form" id="taskForm">
+        <label>任务名称<input id="taskName" type="text" maxlength="60" placeholder="例如：高项第五章刷题" required></label>
+        <label>预计番茄数<input id="taskEstimate" type="number" value="3" min="1" max="999" step="1" required></label>
+        <div class="task-form-actions">
+          <button class="btn-primary" type="submit">创建任务</button>
+        </div>
+      </form>
+    </details>
     <div class="task-list" id="taskList"></div>
   </dialog>
   <dialog class="calendar-dialog" id="calendarDialog" aria-labelledby="calendarTitle">
@@ -609,8 +617,19 @@ function taskProgress(task){
 }
 function renderTaskPlan(){
   const task = activeTask();
+  const recent = taskPlan.runs.find(item=>!item.done);
+  const resumeButton = $('resumeRecentTask');
+  resumeButton.hidden = Boolean(task) || !recent;
+  resumeButton.disabled = state.pomodoro.running;
+  resumeButton.textContent = recent ? `继续 ${recent.name}（${recent.completed}/${recent.estimate}）` : '';
   $('currentTaskName').textContent = task?.name ?? '临时专注';
   $('currentTaskProgress').textContent = task ? taskProgress(task) : '';
+  const bar = $('taskProgressBar');
+  bar.hidden = !task;
+  if(task){
+    bar.max = task.estimate;
+    bar.value = Math.min(task.completed, task.estimate);
+  }
   $('finishTask').hidden = !task;
   $('leaveTask').hidden = !task;
   $('openTasks').disabled = state.pomodoro.running;
@@ -632,14 +651,25 @@ function saveTaskPlan(){
 }
 function selectTask(task){
   taskPlan.activeId = task?.id ?? null;
+  if(task){
+    // Most recently selected tasks appear first.
+    taskPlan.runs = [task, ...taskPlan.runs.filter(item=>item.id !== task.id)];
+  }
   resetFocusFields(task);
   saveTaskPlan();
   if($('taskDialog').open) $('taskDialog').close();
 }
 function createTask(name, estimate){
   const task = {id: crypto.randomUUID(), name, estimate, completed:0, done:false};
-  taskPlan.runs.unshift(task);
   selectTask(task);
+}
+function showTaskFocus(){
+  if(state.pomodoro.stage !== 'focus') resetPomodoro();
+  $('taskNote').focus();
+}
+function resumeTask(task){
+  selectTask(task);
+  showTaskFocus();
 }
 function renderRecentTasks(){
   const list = $('taskList');
@@ -648,11 +678,23 @@ function renderRecentTasks(){
     list.textContent = '还没有任务。';
     return;
   }
-  const seen = new Set();
-  for(const task of taskPlan.runs){
+  const groupOf = task=>task.done ? 2 : (task.id === taskPlan.activeId ? 0 : 1);
+  const tasks = [...taskPlan.runs].sort((a,b)=>groupOf(a) - groupOf(b));
+  const groupTitles = ['当前任务','待继续','已完成'];
+  let lastGroup = -1;
+  const seenCompleted = new Set();
+  for(const task of tasks){
     const key = JSON.stringify([task.name, task.estimate]);
-    if(task.done && seen.has(key)) continue;
-    seen.add(key);
+    if(task.done && seenCompleted.has(key)) continue;
+    if(task.done) seenCompleted.add(key);
+    const group = groupOf(task);
+    if(group !== lastGroup){
+      const heading = document.createElement('h3');
+      heading.className = 'task-group-title';
+      heading.textContent = groupTitles[group];
+      list.append(heading);
+      lastGroup = group;
+    }
     const row = document.createElement('div');
     row.className = 'task-list-item';
     const info = document.createElement('div');
@@ -669,14 +711,17 @@ function renderRecentTasks(){
       resume.type = 'button';
       resume.className = 'btn-outline';
       resume.textContent = '继续';
-      resume.onclick = ()=>selectTask(task);
+      resume.onclick = ()=>resumeTask(task);
       actions.append(resume);
     }
     const repeat = document.createElement('button');
     repeat.type = 'button';
     repeat.className = 'btn-outline';
     repeat.textContent = '再做一次';
-    repeat.onclick = ()=>createTask(task.name, task.estimate);
+    repeat.onclick = ()=>{
+      createTask(task.name, task.estimate);
+      showTaskFocus();
+    };
     actions.append(repeat);
     row.append(info, actions);
     list.append(row);
@@ -684,7 +729,13 @@ function renderRecentTasks(){
 }
 $('openTasks').onclick = ()=>{
   renderRecentTasks();
+  $('createTaskDetails').open = !taskPlan.runs.length;
   $('taskDialog').showModal();
+};
+$('resumeRecentTask').onclick = ()=>{
+  if(state.pomodoro.running || activeTask()) return;
+  const task = taskPlan.runs.find(item=>!item.done);
+  if(task) resumeTask(task);
 };
 $('taskForm').onsubmit = event=>{
   event.preventDefault();
@@ -697,6 +748,7 @@ $('taskForm').onsubmit = event=>{
   }
   createTask(name, $('taskEstimate').valueAsNumber);
   $('taskForm').reset();
+  showTaskFocus();
 };
 $('taskName').oninput = ()=>$('taskName').setCustomValidity('');
 $('taskNote').oninput = ()=>$('taskNote').setCustomValidity('');
